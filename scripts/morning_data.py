@@ -13,7 +13,7 @@ S = [("다우", "^DJI"), ("S&P500", "^GSPC"), ("나스닥", "^IXIC"), ("필라�
 
 if __name__ == "__main__":
     with ThreadPoolExecutor(6) as ex:
-        H = list(ex.map(lambda x: es.hist(x[1], "1mo"), S))
+        H = list(ex.map(lambda x: es.fill_kr(x[1], es.hist(x[1], "1mo")) if x[1] in ("^KS11", "^KQ11") else es.hist(x[1], "1mo"), S))
     print("| 지표 | 값 | 전일비 | 5거래일 | 기준일(현지) |\n|---|---|---|---|---|")
     for (n, s), p in zip(S, H):
         d = sorted(p)

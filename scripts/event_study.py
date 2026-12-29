@@ -1,7 +1,7 @@
 """뉴스·지표 이벤트에 대한 종목/업종 주가 반응 검증.
 사용: python3 scripts/event_study.py factor            # 유가·금리·환율·SOX 급변일 평균 초과수익률
       python3 scripts/event_study.py 2026-03-03 [...]  # 특정일(한국 거래일) 업종·종목 반응
-초과수익률 = 종목 등락률 - 코스피 등락률. *표는 |t|>=2(통계적으로 의미 있는 편). 가격은 야후파이낸스(액면분할 반영, 배당 미반영).
+초과수익률 = 종목 등락률 - 코스피 등락률. *표는 |t|>=2(통계적으로 의미 있는 편). 가격은 야후파이낸스(액면분할 반영, 배당 미반영), 최근 며칠이 비면 네이버로 보충.
 """
 import sys, json, csv, os, math, statistics as st, urllib.request, urllib.parse, datetime as dt, bisect, time
 from zoneinfo import ZoneInfo
@@ -27,6 +27,25 @@ def hist(sym, rng="2y"):
     return {}
 
 
+def naver(sym):
+    """야후가 최근 한국 종가를 늦게 올릴 때 쓰는 네이버 일별 종가."""
+    path = f"index/{ {'^KS11': 'KOSPI', '^KQ11': 'KOSDAQ'}[sym]}" if sym[0] == "^" else f"stock/{sym[:6]}"
+    u = f"https://m.stock.naver.com/api/{path}/price?pageSize=10&page=1"
+    try:
+        j = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=20))
+        return {dt.date.fromisoformat(x["localTradedAt"][:10]): float(x["closePrice"].replace(",", "")) for x in j}
+    except Exception as e:
+        print(f"(네이버 시세 실패 {sym}: {e})", file=sys.stderr)
+        return {}
+
+
+def fill_kr(sym, p):
+    """야후 마지막 날짜 이후만 네이버로 채운다."""
+    last = max(p, default=dt.date.min)
+    p.update({d: c for d, c in naver(sym).items() if d > last})
+    return p
+
+
 def rets(p, absolute=False):
     d = sorted(p)
     return {d[i]: (p[d[i]] - p[d[i - 1]]) if absolute else (p[d[i]] / p[d[i - 1]] - 1) * 100 for i in range(1, len(d))}
@@ -34,8 +53,11 @@ def rets(p, absolute=False):
 
 def load():
     syms = [u["코드"] for u in UNI] + ["^KS11", "BZ=F", "CL=F", "^TNX", "KRW=X", "^SOX"]
+    def get(x):
+        p = hist(x)
+        return fill_kr(x, p) if x.endswith((".KS", ".KQ")) or x == "^KS11" else p
     with ThreadPoolExecutor(8) as ex:
-        return dict(zip(syms, ex.map(hist, syms)))
+        return dict(zip(syms, ex.map(get, syms)))
 
 
 def sector_mean(vals):
